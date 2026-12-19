@@ -1,0 +1,38 @@
+name: Cek LMS UNIKOM
+
+on:
+  schedule:
+    - cron: "0 12 * * *"   # 12.00 UTC = 19.00 WIB
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lms-check
+  cancel-in-progress: false
+
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Jalankan pengecekan
+        env:
+          LMS_NIM: ${{ secrets.LMS_NIM }}
+          LMS_PASSWORD: ${{ secrets.LMS_PASSWORD }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          LMS_MODE: ${{ vars.LMS_MODE || 'auto' }}
+          COURSE_IDS: ${{ vars.COURSE_IDS }}
+          MAX_FILE_MB: ${{ vars.MAX_FILE_MB || '25' }}
+          DOWNLOAD_ON_FIRST_RUN: ${{ vars.DOWNLOAD_ON_FIRST_RUN || 'false' }}
+        run: python lms_check.py
