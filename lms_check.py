@@ -13,7 +13,10 @@ Opsional:
   MAX_FILE_MB          default 25
   DOWNLOAD_ON_FIRST_RUN  default false (run pertama cuma nyatet baseline, tanpa upload file)
   BACKFILL             true = mode tarik modul lama: upload semua file materi yang belum pernah
-                       diupload ke folder "modul-lama/<Matkul>", tanpa mengubah deteksi materi baru.
+                       diupload ke folder "<Matkul>", tanpa mengubah deteksi materi baru.
+
+Semua file materi disimpan di folder "<Matkul>/" langsung di folder Drive. File dari susunan lama
+("<tanggal>/<Matkul>/" dan "modul-lama/<Matkul>/") dipindah otomatis ke sana tiap run.
                        Dipakai lewat run manual di tab Actions, tidak pernah di jadwal.
   LOCAL_OUTPUT         kalau diisi folder lokal, hasil disimpan di situ, bukan di Drive (buat tes)
 
@@ -482,6 +485,44 @@ class DriveStorage:
             parent = fid
         return parent
 
+    def _children(self, parent: str, folders: bool | None = None) -> list[dict]:
+        q = f"'{parent}' in parents and trashed = false"
+        if folders is True:
+            q += " and mimeType = 'application/vnd.google-apps.folder'"
+        elif folders is False:
+            q += " and mimeType != 'application/vnd.google-apps.folder'"
+        out, token = [], None
+        while True:
+            res = self.svc.files().list(q=q, fields="nextPageToken, files(id,name)", pageSize=200, pageToken=token,
+                                        supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
+            out += res.get("files", [])
+            token = res.get("nextPageToken")
+            if not token:
+                return out
+
+    def merge_into_course_folders(self, is_old) -> list[str]:
+        """Pindahin file dari <tanggal>/<Matkul>/ atau modul-lama/<Matkul>/ ke <Matkul>/ di root."""
+        moved = []
+        for top in self._children(self.root, folders=True):
+            if not is_old(top["name"]):
+                continue
+            for sub in self._children(top["id"], folders=True):
+                target = self.folder([sub["name"]])
+                existing = {f["name"] for f in self._children(target, folders=False)}
+                left = 0
+                for f in self._children(sub["id"], folders=False):
+                    if f["name"] in existing:
+                        left += 1
+                        continue
+                    self.svc.files().update(fileId=f["id"], addParents=target, removeParents=sub["id"],
+                                            fields="id", supportsAllDrives=True).execute()
+                    moved.append(f"{top['name']}/{sub['name']}/{f['name']}")
+                if not left and not self._children(sub["id"]):
+                    self.svc.files().update(fileId=sub["id"], body={"trashed": True}, supportsAllDrives=True).execute()
+            if not self._children(top["id"]):
+                self.svc.files().update(fileId=top["id"], body={"trashed": True}, supportsAllDrives=True).execute()
+        return moved
+
     def read_text(self, name: str) -> str | None:
         fid = self._find(name, self.root)
         if not fid:
@@ -508,6 +549,27 @@ class LocalStorage:
     def read_text(self, name):
         p = os.path.join(self.root, name)
         return open(p, encoding="utf-8").read() if os.path.exists(p) else None
+
+    def merge_into_course_folders(self, is_old) -> list[str]:
+        import shutil
+        moved = []
+        for top in sorted(os.listdir(self.root)):
+            tp = os.path.join(self.root, top)
+            if not os.path.isdir(tp) or not is_old(top):
+                continue
+            for sub in os.listdir(tp):
+                sp = os.path.join(tp, sub)
+                os.makedirs(os.path.join(self.root, sub), exist_ok=True)
+                for f in os.listdir(sp):
+                    dst = os.path.join(self.root, sub, f)
+                    if not os.path.exists(dst):
+                        shutil.move(os.path.join(sp, f), dst)
+                        moved.append(f"{top}/{sub}/{f}")
+                if not os.listdir(sp):
+                    os.rmdir(sp)
+            if not os.listdir(tp):
+                os.rmdir(tp)
+        return moved
 
     def write(self, path, name, data, mime):
         d = os.path.join(self.root, *path)
@@ -619,12 +681,12 @@ def run_backfill(lms: "Moodle", store, all_mods: list[Module], state: dict, max_
                 time.sleep(0.3)
     uploaded, skipped = {}, []
     before = len(state.get("uploaded", {}))
-    upload_files(lms, store, mods, lambda m: ["modul-lama", safe_name(m.course_name)], state, max_bytes,
+    upload_files(lms, store, mods, lambda m: [safe_name(m.course_name)], state, max_bytes,
                  uploaded, skipped)
     added = len(state.get("uploaded", {})) - before
     L = [f"# Tarik modul lama, {HARI[now.weekday()]} {now.day} {BULAN[now.month]} {now.year}", "",
          f"Dicek: {now:%H.%M} WIB · jalur: {lms.mode}", "",
-         f"{added} file baru diupload ke `modul-lama/`; file yang sudah pernah diupload dilewati.", ""]
+         f"{added} file baru diupload ke folder per mata kuliah; file yang sudah pernah diupload dilewati.", ""]
     by_course: dict[str, list[Module]] = {}
     for m in mods:
         by_course.setdefault(m.course_name, []).append(m)
@@ -671,6 +733,19 @@ def main() -> int:
     state = json.loads(raw) if raw else {"modules": {}, "files": {}, "assignments": {}}
     first_run = raw is None
 
+    try:
+        old = lambda n: n == "modul-lama" or re.fullmatch(r"\d{4}-\d{2}-\d{2}", n) is not None
+        moved = store.merge_into_course_folders(old)
+        if moved:
+            log.info(f"Dipindah ke folder per matkul: {len(moved)} file.")
+            for k, v in state.get("uploaded", {}).items():
+                parts = v["path"].strip("/").split("/")
+                if len(parts) == 2 and old(parts[0]):
+                    v["path"] = parts[1] + "/"
+    except Exception as e:  # noqa: BLE001
+        moved = []
+        log.info(f"Pindah folder lama gagal, lanjut: {redact(e)[:120]}")
+
     lms = Moodle(base, nim, pw)
     try:
         lms.login(os.environ.get("LMS_MODE", "auto"))
@@ -683,6 +758,8 @@ def main() -> int:
         return 1
 
     notes: list[str] = []
+    if moved:
+        notes.append(f"{len(moved)} file dari folder modul-lama/tanggal dipindah ke folder per mata kuliah.")
     try:
         courses = lms.courses()
         if only:
@@ -721,7 +798,7 @@ def main() -> int:
 
         uploaded, skipped = {}, []
         if not first_run or dl_first:
-            upload_files(lms, store, changed_mods, lambda m: [day, safe_name(m.course_name)], state, max_bytes,
+            upload_files(lms, store, changed_mods, lambda m: [safe_name(m.course_name)], state, max_bytes,
                          uploaded, skipped)
 
         assigns = lms.assignments(courses)

@@ -3,7 +3,7 @@
 Tiap hari jam 19.00 WIB, GitHub Actions login ke https://lms.unikom.ac.id pakai akun lo, nyari materi dan tugas baru, terus nyimpen hasilnya ke folder Google Drive **LMS UNIKOM - Laporan Otomatis**:
 
 - `laporan-YYYY-MM-DD.md`: materi baru per matkul, tugas yang belum dikumpulkan (tenggat WIB + sisa hari), tabel semua tugas.
-- `YYYY-MM-DD/<Matkul>/<file>`: file materi baru (PDF/PPT/DOC dll, maks 25 MB per file).
+- `<Matkul>/<file>`: semua file materi (PDF/PPT/DOC dll, maks 25 MB per file), dikumpulin per mata kuliah.
 - `state.json`: catatan run sebelumnya, dipakai buat nentuin apa yang "baru". Jangan dihapus.
 
 Kalau nggak ada yang baru, laporan tetap ditulis ("Tidak ada materi baru"), jadi kelihatan script-nya jalan. Kalau login gagal, laporannya bilang GAGAL login.
@@ -70,7 +70,9 @@ Jadwal 19.00 cuma narik materi yang baru. Buat narik materi yang udah ada sebelu
 2. Centang **Tarik semua modul lama**. Kalau mau satu-dua matkul aja, isi id-nya (misal `16449`).
 3. Klik **Run workflow**.
 
-Semua file dari modul File/Folder yang belum pernah diupload masuk ke `modul-lama/<Matkul>/` di Drive, plus daftar isinya di `modul-lama-YYYY-MM-DD.md`. File yang udah pernah diupload dilewati, jadi aman dijalanin berkali-kali. Run ini nggak ngubah laporan harian maupun deteksi materi baru.
+Semua file dari modul File/Folder yang belum pernah diupload masuk ke folder `<Matkul>/` yang sama di Drive, plus daftar isinya di `modul-lama-YYYY-MM-DD.md`. File yang udah pernah diupload dilewati, jadi aman dijalanin berkali-kali. Run ini nggak ngubah laporan harian maupun deteksi materi baru.
+
+File dari susunan lama (`modul-lama/<Matkul>/` atau `<tanggal>/<Matkul>/`) dipindah otomatis ke `<Matkul>/` pas run berikutnya, lalu folder lama yang udah kosong dibuang ke Trash.
 
 ---
 
