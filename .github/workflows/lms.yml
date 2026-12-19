@@ -3,7 +3,16 @@ name: Cek LMS UNIKOM
 on:
   schedule:
     - cron: "0 12 * * *"   # 12.00 UTC = 19.00 WIB
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      ambil_modul_lama:
+        description: "Tarik semua modul lama (File/Folder) yang belum pernah diupload ke Drive"
+        type: boolean
+        default: false
+      course_ids:
+        description: "Opsional: batasi ke id mata kuliah, pisah koma (mis. 16449,16503)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,7 +41,8 @@ jobs:
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
           LMS_MODE: ${{ vars.LMS_MODE || 'auto' }}
-          COURSE_IDS: ${{ vars.COURSE_IDS }}
+          COURSE_IDS: ${{ inputs.course_ids || vars.COURSE_IDS }}
+          BACKFILL: ${{ github.event_name == 'workflow_dispatch' && inputs.ambil_modul_lama && 'true' || 'false' }}
           MAX_FILE_MB: ${{ vars.MAX_FILE_MB || '25' }}
           DOWNLOAD_ON_FIRST_RUN: ${{ vars.DOWNLOAD_ON_FIRST_RUN || 'false' }}
         run: python lms_check.py

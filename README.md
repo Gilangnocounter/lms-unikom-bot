@@ -63,6 +63,17 @@ Catatan: jadwal GitHub Actions kadang telat 5–15 menit pas server lagi ramai. 
 
 ---
 
+## Tarik modul lama (manual, kapan pun lo mau)
+Jadwal 19.00 cuma narik materi yang baru. Buat narik materi yang udah ada sebelumnya:
+
+1. Repo → **Actions → Cek LMS UNIKOM → Run workflow**.
+2. Centang **Tarik semua modul lama**. Kalau mau satu-dua matkul aja, isi id-nya (misal `16449`).
+3. Klik **Run workflow**.
+
+Semua file dari modul File/Folder yang belum pernah diupload masuk ke `modul-lama/<Matkul>/` di Drive, plus daftar isinya di `modul-lama-YYYY-MM-DD.md`. File yang udah pernah diupload dilewati, jadi aman dijalanin berkali-kali. Run ini nggak ngubah laporan harian maupun deteksi materi baru.
+
+---
+
 ## Kalau error
 - **Login LMS gagal: Invalid login** → cek `LMS_NIM`/`LMS_PASSWORD`.
 - **Timeout / connection error ke lms.unikom.ac.id** → bisa jadi LMS nolak IP luar negeri (runner GitHub ada di AS). Opsi: jalanin di laptop (`LOCAL_OUTPUT` atau env Drive yang sama) atau self-hosted runner.

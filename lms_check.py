@@ -12,6 +12,9 @@ Opsional:
   COURSE_IDS           batasi ke id kursus tertentu, pisah koma (mis. 16449,16503)
   MAX_FILE_MB          default 25
   DOWNLOAD_ON_FIRST_RUN  default false (run pertama cuma nyatet baseline, tanpa upload file)
+  BACKFILL             true = mode tarik modul lama: upload semua file materi yang belum pernah
+                       diupload ke folder "modul-lama/<Matkul>", tanpa mengubah deteksi materi baru.
+                       Dipakai lewat run manual di tab Actions, tidak pernah di jadwal.
   LOCAL_OUTPUT         kalau diisi folder lokal, hasil disimpan di situ, bukan di Drive (buat tes)
 
 Script ini tidak pernah mencetak password atau token.
@@ -570,6 +573,79 @@ def build_report(now: datetime, mode: str, first_run: bool, new_mods: list[Modul
     return "\n".join(L) + "\n"
 
 
+# ---------------------------------------------------------------- upload
+def upload_files(lms: "Moodle", store, mods: list[Module], folder_fn, state: dict, max_bytes: int,
+                 uploaded: dict, skipped: list[str]):
+    done = state.setdefault("uploaded", {})
+    for m in mods:
+        for f in m.files:
+            key = f"{m.cmid}:{f.filename}"
+            ext = os.path.splitext(f.filename)[1].lower()
+            if ext not in ALLOWED_EXT:
+                continue
+            if done.get(key, {}).get("timemodified") == f.timemodified and key in done:
+                uploaded[f.url] = done[key]["path"]
+                continue
+            if f.size and f.size > max_bytes:
+                skipped.append(f"{f.filename} ({human_size(f.size)})")
+                continue
+            try:
+                data = lms.download(f, max_bytes)
+            except Exception as e:  # noqa: BLE001
+                skipped.append(f"{f.filename} (gagal unduh: {redact(e)[:80]})")
+                continue
+            if data is None:
+                skipped.append(f"{f.filename} (> {max_bytes // 1048576} MB)")
+                continue
+            f.size = f.size or len(data)
+            path = folder_fn(m)
+            store.write(path, safe_name(f.filename), data, guess_mime(f.filename))
+            uploaded[f.url] = "/".join(path) + "/"
+            done[key] = {"path": uploaded[f.url], "timemodified": f.timemodified}
+            log.info(f"Upload: {f.filename}")
+            time.sleep(0.3)
+
+
+def run_backfill(lms: "Moodle", store, all_mods: list[Module], state: dict, max_bytes: int,
+                 now: datetime, notes: list[str]) -> int:
+    mods = [m for m in all_mods if m.modname in ("resource", "folder")]
+    if lms.mode == "web":
+        for m in mods:
+            if not m.files:
+                try:
+                    lms.resolve_files_web(m)
+                except Exception as e:  # noqa: BLE001
+                    notes.append(f"File di {m.name} gagal dicari: {redact(e)}")
+                time.sleep(0.3)
+    uploaded, skipped = {}, []
+    before = len(state.get("uploaded", {}))
+    upload_files(lms, store, mods, lambda m: ["modul-lama", safe_name(m.course_name)], state, max_bytes,
+                 uploaded, skipped)
+    added = len(state.get("uploaded", {})) - before
+    L = [f"# Tarik modul lama, {HARI[now.weekday()]} {now.day} {BULAN[now.month]} {now.year}", "",
+         f"Dicek: {now:%H.%M} WIB · jalur: {lms.mode}", "",
+         f"{added} file baru diupload ke `modul-lama/`; file yang sudah pernah diupload dilewati.", ""]
+    by_course: dict[str, list[Module]] = {}
+    for m in mods:
+        by_course.setdefault(m.course_name, []).append(m)
+    for cname, ms in by_course.items():
+        L.append(f"## {cname}")
+        for m in ms:
+            files = [f for f in m.files if f.url in uploaded]
+            if not files:
+                continue
+            L.append(f"- **{m.name}**" + (f" ({m.section})" if m.section else ""))
+            L += [f"  - {f.filename} ({human_size(f.size)}), di `{uploaded[f.url]}`" for f in files]
+        L.append("")
+    if skipped or notes:
+        L += ["## Catatan"] + [f"- File dilewati: {s}" for s in skipped] + [f"- {n}" for n in notes]
+    store.write([], f"modul-lama-{now:%Y-%m-%d}.md", ("\n".join(L) + "\n").encode("utf-8"), "text/markdown")
+    store.write([], STATE_NAME, json.dumps(state, ensure_ascii=False, indent=1).encode("utf-8"),
+                "application/json")
+    log.info(f"Selesai tarik modul lama: {added} file diupload, {len(skipped)} dilewati.")
+    return 0
+
+
 # ---------------------------------------------------------------- main
 def main() -> int:
     nim = os.environ.get("LMS_NIM", "").strip()
@@ -582,6 +658,7 @@ def main() -> int:
     max_bytes = int(float(os.environ.get("MAX_FILE_MB", "25")) * 1024 * 1024)
     only = {int(x) for x in os.environ.get("COURSE_IDS", "").split(",") if x.strip()}
     dl_first = os.environ.get("DOWNLOAD_ON_FIRST_RUN", "false").lower() == "true"
+    backfill = os.environ.get("BACKFILL", "false").lower() == "true"
 
     store = LocalStorage(os.environ["LOCAL_OUTPUT"]) if os.environ.get("LOCAL_OUTPUT") \
         else DriveStorage(os.environ["GDRIVE_FOLDER_ID"])
@@ -620,8 +697,11 @@ def main() -> int:
                 notes.append(f"Isi {c['name']} gagal dibaca: {redact(e)}")
             time.sleep(0.5)
 
+        if backfill:
+            return run_backfill(lms, store, all_mods, state, max_bytes, now, notes)
+
         new_mods = [m for m in all_mods if str(m.cmid) not in state["modules"]]
-        if lms.mode == "web" and not first_run:
+        if lms.mode == "web" and (not first_run or dl_first):
             for m in new_mods:
                 if m.modname in ("resource", "folder"):
                     try:
@@ -641,27 +721,8 @@ def main() -> int:
 
         uploaded, skipped = {}, []
         if not first_run or dl_first:
-            for m in changed_mods:
-                for f in m.files:
-                    ext = os.path.splitext(f.filename)[1].lower()
-                    if ext not in ALLOWED_EXT:
-                        continue
-                    if f.size and f.size > max_bytes:
-                        skipped.append(f"{f.filename} ({human_size(f.size)})")
-                        continue
-                    try:
-                        data = lms.download(f, max_bytes)
-                    except Exception as e:  # noqa: BLE001
-                        skipped.append(f"{f.filename} (gagal unduh: {redact(e)[:80]})")
-                        continue
-                    if data is None:
-                        skipped.append(f"{f.filename} (> {max_bytes // 1048576} MB)")
-                        continue
-                    f.size = f.size or len(data)
-                    path = [day, safe_name(m.course_name)]
-                    store.write(path, safe_name(f.filename), data, guess_mime(f.filename))
-                    uploaded[f.url] = "/".join(path) + "/"
-                    log.info(f"Upload: {f.filename}")
+            upload_files(lms, store, changed_mods, lambda m: [day, safe_name(m.course_name)], state, max_bytes,
+                         uploaded, skipped)
 
         assigns = lms.assignments(courses)
         new_assign_ids = {a.cmid for a in assigns if str(a.cmid) not in state["assignments"]}
