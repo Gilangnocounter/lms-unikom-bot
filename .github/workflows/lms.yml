@@ -2,7 +2,7 @@ name: Cek LMS UNIKOM
 
 on:
   schedule:
-    - cron: "0 12 * * *"   # 12.00 UTC = 19.00 WIB
+    - cron: "37 11 * * *"   # 11.37 UTC = 18.37 WIB
   workflow_dispatch:
     inputs:
       ambil_modul_lama:
