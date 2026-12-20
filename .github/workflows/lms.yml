@@ -2,7 +2,11 @@ name: Cek LMS UNIKOM
 
 on:
   schedule:
-    - cron: "37 11 * * *"   # 11.37 UTC = 18.37 WIB
+    # GitHub kadang telat atau melewatkan jadwal, jadi ada 3 slot cadangan.
+    # Run kedua/ketiga otomatis dilewati kalau hari ini sudah ada run jadwal yang sukses.
+    - cron: "37 11 * * *"   # 18.37 WIB
+    - cron: "7 12 * * *"    # 19.07 WIB
+    - cron: "27 12 * * *"   # 19.27 WIB
   workflow_dispatch:
     inputs:
       ambil_modul_lama:
@@ -16,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: lms-check
@@ -26,13 +31,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Cek apakah hari ini sudah jalan
+        id: guard
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(TZ=Asia/Jakarta date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%SZ)
+          n=$(gh api -X GET "repos/${{ github.repository }}/actions/workflows/lms.yml/runs" \
+                -f event=schedule -f status=success -f "created=>=$since" \
+                --jq "[.workflow_runs[] | select(.id != ${{ github.run_id }})] | length")
+          echo "Run jadwal sukses hari ini: $n"
+          if [ "$n" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.guard.outputs.skip != 'true'
       - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip != 'true'
         with:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+        if: steps.guard.outputs.skip != 'true'
       - name: Jalankan pengecekan
+        if: steps.guard.outputs.skip != 'true'
         env:
           LMS_NIM: ${{ secrets.LMS_NIM }}
           LMS_PASSWORD: ${{ secrets.LMS_PASSWORD }}

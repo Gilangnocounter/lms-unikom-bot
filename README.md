@@ -1,6 +1,6 @@
 # Cek LMS UNIKOM otomatis
 
-Tiap hari jam 19.00 WIB, GitHub Actions login ke https://lms.unikom.ac.id pakai akun lo, nyari materi dan tugas baru, terus nyimpen hasilnya ke folder Google Drive **LMS UNIKOM - Laporan Otomatis**:
+Tiap hari jam 18.37 WIB (cadangan 19.07 dan 19.27 kalau jadwal pertama dilewatin GitHub), GitHub Actions login ke https://lms.unikom.ac.id pakai akun lo, nyari materi dan tugas baru, terus nyimpen hasilnya ke folder Google Drive **LMS UNIKOM - Laporan Otomatis**:
 
 - `laporan-YYYY-MM-DD.md`: materi baru per matkul, tugas yang belum dikumpulkan (tenggat WIB + sisa hari), tabel semua tugas.
 - `<Matkul>/<file>`: semua file materi (PDF/PPT/DOC dll, maks 25 MB per file), dikumpulin per mata kuliah.
@@ -57,14 +57,14 @@ Repo → **Settings → Secrets and variables → Actions → New repository sec
 Opsional di tab **Variables**: `COURSE_IDS` (misal `16449,16503` buat batasi matkul), `MAX_FILE_MB`, `LMS_MODE` (`token`/`web`), `DOWNLOAD_ON_FIRST_RUN`.
 
 ### 5. Tes jalan
-Repo → **Actions → Cek LMS UNIKOM → Run workflow**. Kalau hijau, cek folder Drive: harusnya ada `laporan-<tanggal>.md` dan `state.json`. Setelah itu jalan sendiri tiap 19.00 WIB.
+Repo → **Actions → Cek LMS UNIKOM → Run workflow**. Kalau hijau, cek folder Drive: harusnya ada `laporan-<tanggal>.md` dan `state.json`. Setelah itu jalan sendiri tiap 18.37 WIB.
 
-Catatan: jadwal GitHub Actions kadang telat 5–15 menit pas server lagi ramai. Repo yang 60 hari nggak ada commit, jadwalnya dimatiin GitHub; tinggal klik Enable lagi di tab Actions.
+Catatan: jadwal GitHub Actions kadang telat atau dilewatin pas server lagi ramai, makanya ada 3 slot jadwal. Slot berikutnya otomatis skip kalau hari itu udah ada run jadwal yang sukses. Repo yang 60 hari nggak ada commit, jadwalnya dimatiin GitHub; tinggal klik Enable lagi di tab Actions.
 
 ---
 
 ## Tarik modul lama (manual, kapan pun lo mau)
-Jadwal 19.00 cuma narik materi yang baru. Buat narik materi yang udah ada sebelumnya:
+Jadwal harian cuma narik materi yang baru. Buat narik materi yang udah ada sebelumnya:
 
 1. Repo → **Actions → Cek LMS UNIKOM → Run workflow**.
 2. Centang **Tarik semua modul lama**. Kalau mau satu-dua matkul aja, isi id-nya (misal `16449`).
