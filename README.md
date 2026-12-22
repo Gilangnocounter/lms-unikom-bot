@@ -1,6 +1,6 @@
 # Cek LMS UNIKOM otomatis
 
-Tiap hari jam 18.37 WIB (cadangan 19.07 dan 19.27 kalau jadwal pertama dilewatin GitHub), GitHub Actions login ke https://lms.unikom.ac.id pakai akun lo, nyari materi dan tugas baru, terus nyimpen hasilnya ke folder Google Drive **LMS UNIKOM - Laporan Otomatis**:
+Tiap hari jam 18.37 WIB (dipicu cron-job.org, dengan jadwal GitHub 18.37, 19.07 dan 19.27 sebagai cadangan), GitHub Actions login ke https://lms.unikom.ac.id pakai akun lo, nyari materi dan tugas baru, terus nyimpen hasilnya ke folder Google Drive **LMS UNIKOM - Laporan Otomatis**:
 
 - `laporan-YYYY-MM-DD.md`: materi baru per matkul, tugas yang belum dikumpulkan (tenggat WIB + sisa hari), tabel semua tugas.
 - `<Matkul>/<file>`: semua file materi (PDF/PPT/DOC dll, maks 25 MB per file), dikumpulin per mata kuliah.
@@ -59,7 +59,21 @@ Opsional di tab **Variables**: `COURSE_IDS` (misal `16449,16503` buat batasi mat
 ### 5. Tes jalan
 Repo → **Actions → Cek LMS UNIKOM → Run workflow**. Kalau hijau, cek folder Drive: harusnya ada `laporan-<tanggal>.md` dan `state.json`. Setelah itu jalan sendiri tiap 18.37 WIB.
 
-Catatan: jadwal GitHub Actions kadang telat atau dilewatin pas server lagi ramai, makanya ada 3 slot jadwal. Slot berikutnya otomatis skip kalau hari itu udah ada run jadwal yang sukses. Repo yang 60 hari nggak ada commit, jadwalnya dimatiin GitHub; tinggal klik Enable lagi di tab Actions.
+Catatan: jadwal bawaan GitHub Actions bisa telat berjam-jam (pernah sampai 8 jam), jadi 3 slot jadwal di `lms.yml` cuma cadangan. Pemicu utamanya dari luar, lihat bagian berikut. Run jadwal yang datang belakangan otomatis skip kalau sudah ada run jadwal yang sukses sejak 12.00 WIB terakhir. Repo yang 60 hari nggak ada commit, jadwalnya dimatiin GitHub; tinggal klik Enable lagi di tab Actions.
+
+### 6. Pemicu tepat waktu (cron-job.org)
+
+cron-job.org (gratis) manggil GitHub tiap hari jam 18.37 WIB, dan biasanya run mulai dalam beberapa detik.
+
+1. **Token GitHub:** Settings → Developer settings → Fine-grained tokens → Generate new token. Repository access: *Only select repositories* → `lms-unikom-bot`. Permissions → Repository → **Actions: Read and write**. Expiration: paling lama yang ada (catat tanggalnya, nanti perlu diperpanjang).
+2. **Job di cron-job.org:** bikin akun, terus Create cronjob:
+   - URL: `https://api.github.com/repos/Gilangnocounter/lms-unikom-bot/actions/workflows/lms.yml/dispatches`
+   - Execution schedule: tiap hari jam 18:37
+   - Tab Advanced: Time zone **Asia/Jakarta**, Request method **POST**, headers `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`
+   - Request body: `{"ref":"main","inputs":{"terjadwal":"true"}}`
+3. Klik **Test run**. Kalau berhasil, respons-nya `204` dan di tab Actions muncul run **Cek LMS UNIKOM (jadwal)**.
+
+Jangan taruh token itu di repo atau di file mana pun, cuma di cron-job.org.
 
 ---
 

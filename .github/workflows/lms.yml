@@ -1,14 +1,20 @@
 name: Cek LMS UNIKOM
+run-name: ${{ (github.event_name == 'schedule' || inputs.terjadwal) && 'Cek LMS UNIKOM (jadwal)' || 'Cek LMS UNIKOM (manual)' }}
 
 on:
   schedule:
-    # GitHub kadang telat atau melewatkan jadwal, jadi ada 3 slot cadangan.
-    # Run kedua/ketiga otomatis dilewati kalau hari ini sudah ada run jadwal yang sukses.
+    # Jadwal GitHub sifatnya "best effort" dan bisa telat berjam-jam, jadi ini cuma cadangan.
+    # Pemicu utama: cron-job.org memanggil workflow_dispatch dengan terjadwal=true jam 18.37 WIB.
+    # Run jadwal lain otomatis dilewati kalau sudah ada run jadwal yang sukses sejak 12.00 WIB terakhir.
     - cron: "37 11 * * *"   # 18.37 WIB
     - cron: "7 12 * * *"    # 19.07 WIB
     - cron: "27 12 * * *"   # 19.27 WIB
   workflow_dispatch:
     inputs:
+      terjadwal:
+        description: "Dipakai pemicu jadwal dari luar (cron-job.org). Biarkan kosong kalau jalanin manual."
+        type: boolean
+        default: false
       ambil_modul_lama:
         description: "Tarik semua modul lama (File/Folder) yang belum pernah diupload ke Drive"
         type: boolean
@@ -31,17 +37,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Cek apakah hari ini sudah jalan
+      - name: Cek apakah jadwal hari ini sudah jalan
         id: guard
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || inputs.terjadwal
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          since=$(TZ=Asia/Jakarta date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%SZ)
+          # "Hari laporan" dihitung dari 12.00 WIB sampai 11.59 WIB besoknya,
+          # jadi run jadwal yang telat sampai dini hari tetap dihitung untuk malam sebelumnya.
+          jam=$(TZ=Asia/Jakarta date +%H)
+          if [ "$((10#$jam))" -lt 12 ]; then base="yesterday 12:00"; else base="today 12:00"; fi
+          since=$(date -u -d "@$(TZ=Asia/Jakarta date -d "$base" +%s)" +%Y-%m-%dT%H:%M:%SZ)
+          echo "Dihitung sejak: $since"
           n=$(gh api -X GET "repos/${{ github.repository }}/actions/workflows/lms.yml/runs" \
-                -f event=schedule -f status=success -f "created=>=$since" \
-                --jq "[.workflow_runs[] | select(.id != ${{ github.run_id }})] | length")
-          echo "Run jadwal sukses hari ini: $n"
+                -f status=success -f "created=>=$since" -f per_page=100 \
+                --jq "[.workflow_runs[] | select(.id != ${{ github.run_id }})
+                       | select(.event == \"schedule\" or .display_title == \"Cek LMS UNIKOM (jadwal)\")] | length")
+          echo "Run jadwal sukses di hari laporan ini: $n"
           if [ "$n" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != 'true'
