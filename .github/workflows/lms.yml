@@ -4,7 +4,7 @@ run-name: ${{ (github.event_name == 'schedule' || inputs.terjadwal) && 'Cek LMS 
 on:
   schedule:
     # Jadwal GitHub sifatnya "best effort" dan bisa telat berjam-jam, jadi ini cuma cadangan.
-    # Pemicu utama: cron-job.org memanggil workflow_dispatch dengan terjadwal=true jam 18.37 WIB.
+    # Pemicu utama: scheduled task Claude memanggil workflow_dispatch dengan terjadwal=true jam 18.37 WIB.
     # Run jadwal lain otomatis dilewati kalau sudah ada run jadwal yang sukses sejak 12.00 WIB terakhir.
     - cron: "37 11 * * *"   # 18.37 WIB
     - cron: "7 12 * * *"    # 19.07 WIB

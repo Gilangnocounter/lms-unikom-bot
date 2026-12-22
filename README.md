@@ -59,11 +59,11 @@ Opsional di tab **Variables**: `COURSE_IDS` (misal `16449,16503` buat batasi mat
 ### 5. Tes jalan
 Repo → **Actions → Cek LMS UNIKOM → Run workflow**. Kalau hijau, cek folder Drive: harusnya ada `laporan-<tanggal>.md` dan `state.json`. Setelah itu jalan sendiri tiap 18.37 WIB.
 
-Catatan: jadwal bawaan GitHub Actions bisa telat berjam-jam (pernah sampai 8 jam), jadi 3 slot jadwal di `lms.yml` cuma cadangan. Pemicu utamanya dari luar, lihat bagian berikut. Run jadwal yang datang belakangan otomatis skip kalau sudah ada run jadwal yang sukses sejak 12.00 WIB terakhir. Repo yang 60 hari nggak ada commit, jadwalnya dimatiin GitHub; tinggal klik Enable lagi di tab Actions.
+Catatan: jadwal bawaan GitHub Actions bisa telat berjam-jam (pernah sampai 8 jam), jadi 3 slot jadwal di `lms.yml` cuma cadangan. Pemicu utamanya dari luar, lihat bagian 6. Run jadwal yang datang belakangan otomatis skip kalau sudah ada run jadwal yang sukses sejak 12.00 WIB terakhir. Repo yang 60 hari nggak ada commit, jadwalnya dimatiin GitHub; tinggal klik Enable lagi di tab Actions.
 
-### 6. Pemicu tepat waktu (cron-job.org)
+### 6. Pemicu tepat waktu
 
-cron-job.org (gratis) manggil GitHub tiap hari jam 18.37 WIB, dan biasanya run mulai dalam beberapa detik.
+Sekarang pemicunya scheduled task Claude "Pemicu bot LMS 18.37", yang manggil `workflow_dispatch` dengan `terjadwal=true` tiap hari jam 18.37 WIB. Langkah cron-job.org di bawah cuma cadangan kalau suatu saat mau pindah pemicu.
 
 1. **Token GitHub:** Settings → Developer settings → Fine-grained tokens → Generate new token. Repository access: *Only select repositories* → `lms-unikom-bot`. Permissions → Repository → **Actions: Read and write**. Expiration: paling lama yang ada (catat tanggalnya, nanti perlu diperpanjang).
 2. **Job di cron-job.org:** bikin akun, terus Create cronjob:
